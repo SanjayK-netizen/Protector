@@ -1,11 +1,11 @@
-import type { Verdict } from '../lib/riskRules';
+import { NO_RISK_VERDICT_LABEL, type Verdict } from '../lib/riskRules';
 
 interface VerdictBadgeProps {
   verdict: Verdict;
 }
 
 export function verdictLabel(verdict: Verdict): string {
-  if (verdict === 'Safe') return 'NO INDICATORS FOUND';
+  if (verdict === 'Safe') return NO_RISK_VERDICT_LABEL;
   if (verdict === 'Check first') return 'VERIFY FIRST';
   return 'SUSPICIOUS';
 }
