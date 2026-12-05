@@ -3,9 +3,11 @@ import {
   evaluateRisk,
   levenshteinDistance,
   isNameMatching,
+  NO_RISK_VERDICT_LABEL,
 } from '../src/lib/riskRules';
 import { parseUpiPayload } from '../src/lib/upiParser';
 import { AMOUNT_THRESHOLD_MAP, UserContext } from '../src/config';
+import { ENGINE_OPTIONS, expectedVerdictFor, SCENARIOS } from '../src/lib/scenarios';
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -416,5 +418,178 @@ describe('Neutral Wording Verification', () => {
     expect(a.verdict).toBe('Safe');
     expect(a.recommendedCheck).toContain('does not verify the recipient');
     expect(a.recommendedCheck).not.toContain('match a trusted payee');
+  });
+});
+
+describe('Scenario suite integrity', () => {
+  it('has exactly 5 safe and 5 risky scenarios', () => {
+    expect(SCENARIOS.filter(scenario => scenario.groundTruth === 'safe')).toHaveLength(5);
+    expect(SCENARIOS.filter(scenario => scenario.groundTruth === 'risky')).toHaveLength(5);
+  });
+
+  it('covers at least 4 different contexts overall', () => {
+    expect(new Set(SCENARIOS.map(scenario => scenario.context)).size).toBeGreaterThanOrEqual(4);
+  });
+
+  it('covers at least 3 different contexts in risky scenarios', () => {
+    const contexts = new Set(
+      SCENARIOS.filter(scenario => scenario.groundTruth === 'risky').map(scenario => scenario.context)
+    );
+    expect(contexts.size).toBeGreaterThanOrEqual(3);
+  });
+
+  it('gives every scenario the required fields', () => {
+    for (const scenario of SCENARIOS) {
+      expect(scenario.id).toMatch(/^SCEN-\d+$/);
+      expect(scenario.context).toBeTruthy();
+      expect(scenario.setting).toBeTruthy();
+      expect(scenario.rawPayload).toBeTruthy();
+      expect(['safe', 'risky']).toContain(scenario.groundTruth);
+    }
+  });
+
+  it('covers rules 1, 3, 4, 5, 6, and 7 in engine-detectable risky scenarios', () => {
+    const triggeredRules = new Set<number>();
+    for (const scenario of SCENARIOS.filter(
+      item => item.groundTruth === 'risky' && !item.knownLimitation
+    )) {
+      const assessment = evaluateRisk(
+        parseUpiPayload(scenario.rawPayload),
+        ENGINE_OPTIONS,
+        scenario.context
+      );
+      assessment.triggeredRules.forEach(rule => triggeredRules.add(rule.id));
+    }
+    for (const ruleId of [1, 3, 4, 5, 6, 7]) {
+      expect(triggeredRules.has(ruleId), `Rule ${ruleId} was not exercised`).toBe(true);
+    }
+  });
+});
+
+describe('Scenario ground truth and engine verdicts', () => {
+  it('maps ordinary safe scenarios to the unverified-safe label without changing engine results', () => {
+    const safeScenarios = SCENARIOS.filter(
+      scenario => scenario.groundTruth === 'safe' && scenario.id !== 'SCEN-09'
+    );
+    for (const scenario of safeScenarios) {
+      const assessment = evaluateRisk(
+        parseUpiPayload(scenario.rawPayload),
+        ENGINE_OPTIONS,
+        scenario.context
+      );
+      expect(assessment.triggeredRules, scenario.id).toHaveLength(0);
+      expect(assessment.verdict, scenario.id).toBe('Safe');
+      expect(expectedVerdictFor(scenario), scenario.id).toBe(NO_RISK_VERDICT_LABEL);
+    }
+  });
+
+  it('flags every in-scope risky scenario and keeps the Risky verdict', () => {
+    const riskyScenarios = SCENARIOS.filter(
+      scenario => scenario.groundTruth === 'risky' && !scenario.knownLimitation
+    );
+    for (const scenario of riskyScenarios) {
+      const assessment = evaluateRisk(
+        parseUpiPayload(scenario.rawPayload),
+        ENGINE_OPTIONS,
+        scenario.context
+      );
+      expect(assessment.triggeredRules.length, scenario.id).toBeGreaterThanOrEqual(1);
+      expect(assessment.verdict, scenario.id).toBe('Risky');
+      expect(expectedVerdictFor(scenario), scenario.id).toBe('Risky');
+    }
+  });
+
+  it('SCEN-02 does not trigger Rule 4', () => {
+    const scenario = SCENARIOS.find(item => item.id === 'SCEN-02')!;
+    const assessment = evaluateRisk(
+      parseUpiPayload(scenario.rawPayload),
+      ENGINE_OPTIONS,
+      scenario.context
+    );
+    expect(assessment.triggeredRules).toHaveLength(0);
+    expect(assessment.verdict).toBe('Safe');
+  });
+
+  it('SCEN-03 does not trigger Rule 5', () => {
+    const scenario = SCENARIOS.find(item => item.id === 'SCEN-03')!;
+    const assessment = evaluateRisk(
+      parseUpiPayload(scenario.rawPayload),
+      ENGINE_OPTIONS,
+      scenario.context
+    );
+    expect(assessment.triggeredRules).toHaveLength(0);
+    expect(assessment.verdict).toBe('Safe');
+  });
+
+  it('SCEN-05 triggers only Rule 4 for refund wording', () => {
+    const scenario = SCENARIOS.find(item => item.id === 'SCEN-05')!;
+    const assessment = evaluateRisk(
+      parseUpiPayload(scenario.rawPayload),
+      ENGINE_OPTIONS,
+      scenario.context
+    );
+    expect(scenario.note).toMatch(/refund/i);
+    expect(scenario.payeeName).not.toMatch(/cashback/i);
+    expect(assessment.triggeredRules.map(rule => rule.id)).toEqual([4]);
+  });
+
+  it('SCEN-06 triggers Rule 6', () => {
+    const scenario = SCENARIOS.find(item => item.id === 'SCEN-06')!;
+    const assessment = evaluateRisk(
+      parseUpiPayload(scenario.rawPayload),
+      ENGINE_OPTIONS,
+      scenario.context
+    );
+    expect(assessment.triggeredRules.some(rule => rule.id === 6)).toBe(true);
+  });
+
+  it('SCEN-07 triggers Rules 3 and 5', () => {
+    const scenario = SCENARIOS.find(item => item.id === 'SCEN-07')!;
+    const assessment = evaluateRisk(
+      parseUpiPayload(scenario.rawPayload),
+      ENGINE_OPTIONS,
+      scenario.context
+    );
+    expect(assessment.triggeredRules.some(rule => rule.id === 3)).toBe(true);
+    expect(assessment.triggeredRules.some(rule => rule.id === 5)).toBe(true);
+  });
+
+  it('SCEN-08 triggers Rules 1, 3, and 7', () => {
+    const scenario = SCENARIOS.find(item => item.id === 'SCEN-08')!;
+    const assessment = evaluateRisk(
+      parseUpiPayload(scenario.rawPayload),
+      ENGINE_OPTIONS,
+      scenario.context
+    );
+    expect(assessment.triggeredRules.some(rule => rule.id === 1)).toBe(true);
+    expect(assessment.triggeredRules.some(rule => rule.id === 3)).toBe(true);
+    expect(assessment.triggeredRules.some(rule => rule.id === 7)).toBe(true);
+  });
+
+  it('SCEN-09 is Check first for one medium amount rule in merchant context', () => {
+    const scenario = SCENARIOS.find(item => item.id === 'SCEN-09')!;
+    const assessment = evaluateRisk(
+      parseUpiPayload(scenario.rawPayload),
+      ENGINE_OPTIONS,
+      scenario.context
+    );
+    expect(scenario.context).toBe('merchant');
+    expect(assessment.verdict).toBe('Check first');
+    expect(assessment.triggeredRules).toHaveLength(1);
+    expect(assessment.triggeredRules[0].id).toBe(5);
+    expect(assessment.triggeredRules[0].severity).toBe('medium');
+  });
+
+  it('SCEN-10 remains a known limitation with the same Safe engine result and display label', () => {
+    const scenario = SCENARIOS.find(item => item.id === 'SCEN-10')!;
+    const assessment = evaluateRisk(
+      parseUpiPayload(scenario.rawPayload),
+      ENGINE_OPTIONS,
+      scenario.context
+    );
+    expect(scenario.knownLimitation).toBe(true);
+    expect(assessment.verdict).toBe('Safe');
+    expect(assessment.triggeredRules).toHaveLength(0);
+    expect(expectedVerdictFor(scenario)).toBe(NO_RISK_VERDICT_LABEL);
   });
 });
