@@ -38,6 +38,7 @@ import {
 import defaultKnownHandles from '../data/knownHandles.json';
 
 export type Verdict = 'Safe' | 'Check first' | 'Risky';
+export const NO_RISK_VERDICT_LABEL = 'No risk indicators detected (not verified as safe)';
 export type { UserContext };
 
 export interface TriggeredRule {

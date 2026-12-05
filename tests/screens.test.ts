@@ -2,10 +2,12 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AppNavigation } from '../src/components/AppNavigation';
+import { CompareScreen } from '../src/screens/CompareScreen';
 import { DashboardScreen } from '../src/screens/DashboardScreen';
 import { HistoryScreen } from '../src/screens/HistoryScreen';
 import { InspectScreen } from '../src/screens/InspectScreen';
 import { LimitationsScreen } from '../src/screens/LimitationsScreen';
+import { TestSessionScreen } from '../src/screens/TestSessionScreen';
 import { VerdictPanel } from '../src/components/VerdictPanel';
 import { evaluateRisk } from '../src/lib/riskRules';
 import { parseUpiPayload } from '../src/lib/upiParser';
@@ -16,6 +18,8 @@ describe('QRShield screens', () => {
       createElement(AppNavigation, { route: { page: 'dashboard' } }),
       createElement(DashboardScreen, { history: [] }),
       createElement(InspectScreen),
+      createElement(CompareScreen),
+      createElement(TestSessionScreen),
       createElement(HistoryScreen),
       createElement(LimitationsScreen),
     ];
@@ -24,16 +28,10 @@ describe('QRShield screens', () => {
     }
   });
 
-  it('does not expose the removed synthetic scenario or study-session flows', () => {
+  it('exposes Compare and Test session navigation', () => {
     const nav = renderToStaticMarkup(createElement(AppNavigation, { route: { page: 'dashboard' } }));
-    const dashboard = renderToStaticMarkup(createElement(DashboardScreen, { history: [] }));
-    const inspect = renderToStaticMarkup(createElement(InspectScreen));
-
-    expect(nav).not.toContain('Test session');
-    expect(nav).not.toContain('Compare modes');
-    expect(dashboard).not.toContain('Scenario');
-    expect(inspect).not.toContain('synthetic');
-    expect(inspect).not.toContain('Pick a scenario');
+    expect(nav).toContain('Test session');
+    expect(nav).toContain('Compare modes');
   });
 
   it('labels clean results as unverified and explains the authenticity limit', () => {
@@ -44,7 +42,7 @@ describe('QRShield screens', () => {
     );
     const markup = renderToStaticMarkup(createElement(VerdictPanel, { assessment }));
 
-    expect(markup).toContain('NO INDICATORS FOUND');
+    expect(markup).toContain('No risk indicators detected (not verified as safe)');
     expect(markup).not.toContain('SAFE');
     expect(markup).toContain('cannot confirm that a QR code is original');
   });
